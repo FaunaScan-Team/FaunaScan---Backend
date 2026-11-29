@@ -5,6 +5,8 @@ import com.upc.faunascan.Entities.Rol;
 import com.upc.faunascan.Entities.Usuario;
 import com.upc.faunascan.Repositories.RolRepository;
 import com.upc.faunascan.Repositories.UsuarioRepository;
+import com.upc.faunascan.dto.CambiarContrasenaDTO;
+import com.upc.faunascan.dto.InvestigadorDTO;
 import com.upc.faunascan.dto.PreferenciasNotificacionesDTO;
 import com.upc.faunascan.dto.UsuarioDTO;
 import com.upc.faunascan.dto.UsuarioRegistroDTO;
@@ -16,6 +18,7 @@ import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -51,6 +54,12 @@ public class UsuarioServiceImpl implements UsuarioService {
         if (rol.getNombre().equals("ROLE_ADMIN")) {
             throw new RuntimeException("No se puede registrar un usuario administrador");
         }
+        // HU-50: quien elige investigador empieza como voluntario; el rol lo da el administrador
+        // al aprobar su credencial (así solo validan los investigadores verificados)
+        if (rol.getNombre().equals("ROLE_INVESTIGADOR")) {
+            rol = rolRepository.findByNombre("ROLE_VOLUNTARIO")
+                    .orElseThrow(() -> new RecursoNoEncontradoException("No existe el rol ROLE_VOLUNTARIO"));
+        }
         usuario.setRol(rol);
         usuario.setContrasena(passwordEncoder.encode(dto.getContrasena()));
         usuario.setFechaRegistro(LocalDateTime.now());
@@ -61,14 +70,61 @@ public class UsuarioServiceImpl implements UsuarioService {
     // HU-03: recuperar contrasena (genera una temporal; el envio de correo se
     // conecta luego con un servicio de mail / Notificacion)
     @Override
-    public String recuperarContrasena(String correo) {
-        Usuario usuario = usuarioRepository.findByCorreo(correo)
-                .orElseThrow(() -> new RecursoNoEncontradoException("No existe una cuenta con ese correo"));
+    public void solicitarRestablecimiento(String correo) {
+        // No se avisa si el correo no existe, para no revelar qué cuentas hay
+        Usuario usuario = usuarioRepository.findByCorreo(correo).orElse(null);
+        if (usuario != null) {
+            usuario.setSolicitudRestablecimiento(true);
+            usuarioRepository.save(usuario);
+        }
+    }
 
+    // HU-03: el administrador genera una contraseña temporal y se la entrega al usuario
+    @Override
+    public String restablecerContrasena(Long idUsuario) {
+        Usuario usuario = buscarEntidad(idUsuario);
         String temporal = UUID.randomUUID().toString().substring(0, 8);
         usuario.setContrasena(passwordEncoder.encode(temporal));
+        usuario.setSolicitudRestablecimiento(false);
         usuarioRepository.save(usuario);
         return temporal;
+    }
+
+    // HU-03: el usuario cambia la contraseña temporal por una propia
+    @Override
+    public void cambiarContrasena(String correo, CambiarContrasenaDTO dto) {
+        Usuario usuario = usuarioRepository.findByCorreo(correo)
+                .orElseThrow(() -> new RecursoNoEncontradoException("Usuario no encontrado con correo: " + correo));
+        if (!passwordEncoder.matches(dto.getContrasenaActual(), usuario.getContrasena())) {
+            throw new RuntimeException("La contraseña actual no es correcta");
+        }
+        usuario.setContrasena(passwordEncoder.encode(dto.getContrasenaNueva()));
+        usuarioRepository.save(usuario);
+    }
+
+    // HU-31: el administrador revisa la credencial de un voluntario y lo aprueba como investigador
+    @Override
+    public UsuarioDTO aprobarInvestigador(Long idUsuario) {
+        Usuario usuario = buscarEntidad(idUsuario);
+        if (usuario.getUrlCredencial() == null || usuario.getUrlCredencial().isBlank()) {
+            throw new RuntimeException("El usuario todavía no subió su credencial");
+        }
+        Rol investigador = rolRepository.findByNombre("ROLE_INVESTIGADOR")
+                .orElseThrow(() -> new RecursoNoEncontradoException("No existe el rol ROLE_INVESTIGADOR"));
+        usuario.setRol(investigador);
+        return aDTO(usuarioRepository.save(usuario));
+    }
+
+    // HU-56: investigadores activos (menos el usuario actual) para compartirles un avistamiento
+    @Override
+    public List<InvestigadorDTO> listarInvestigadores(String correoActual) {
+        List<InvestigadorDTO> lista = new ArrayList<>();
+        for (Usuario usuario : usuarioRepository.findByRol_NombreAndEstadoTrueOrderByNombreAsc("ROLE_INVESTIGADOR")) {
+            if (!usuario.getCorreo().equals(correoActual)) {
+                lista.add(new InvestigadorDTO(usuario.getIdUsuario(), usuario.getNombre() + " " + usuario.getApellido()));
+            }
+        }
+        return lista;
     }
 
     // HU-04/HU-05: ver y editar perfil basico
@@ -113,13 +169,11 @@ public class UsuarioServiceImpl implements UsuarioService {
                 .getIdUsuario();
     }
 
-    // HU-31: el investigador registra la URL de su credencial institucional
+    // HU-31: credencial institucional (investigador) o solicitud para ser investigador (voluntario)
     @Override
     public UsuarioDTO registrarCredencial(Long idUsuario, String urlCredencial) {
+        // El investigador registra su credencial; el voluntario la sube para pedir ser investigador
         Usuario usuario = buscarEntidad(idUsuario);
-        if (usuario.getRol() == null || !"ROLE_INVESTIGADOR".equals(usuario.getRol().getNombre())) {
-            throw new RuntimeException("Solo los investigadores registran una credencial institucional");
-        }
         usuario.setUrlCredencial(urlCredencial);
         return aDTO(usuarioRepository.save(usuario));
     }

@@ -29,6 +29,14 @@ public class UsuarioController {
         return usuarioService.listar();
     }
 
+    // HU-56: investigadores a los que se puede compartir un avistamiento
+    @GetMapping("/investigadores")
+    @PreAuthorize("hasAnyRole('INVESTIGADOR', 'ADMIN')")
+    @Operation(summary = "Listar investigadores activos para compartir un avistamiento (HU-56)")
+    public List<InvestigadorDTO> listarInvestigadores(Authentication authentication) {
+        return usuarioService.listarInvestigadores(authentication.getName());
+    }
+
     // HU-04: visualizacion de perfil del usuario autenticado
     @GetMapping("/perfil")
     @Operation(summary = "Ver el perfil del usuario autenticado (HU-04)")
@@ -96,6 +104,30 @@ public class UsuarioController {
     public PreferenciasNotificacionesDTO actualizarPreferencias(@PathVariable Long idUsuario,
                                                                 @RequestBody PreferenciasNotificacionesDTO preferenciasDTO) {
         return usuarioService.actualizarPreferencias(idUsuario, preferenciasDTO);
+    }
+
+    // HU-03: el usuario cambia su contraseña (por ejemplo, la temporal que le dio el administrador)
+    @PutMapping("/perfil/contrasena")
+    @Operation(summary = "Cambiar la contraseña del usuario autenticado (HU-03)")
+    public MensajeDTO cambiarContrasena(Authentication authentication, @Valid @RequestBody CambiarContrasenaDTO dto) {
+        usuarioService.cambiarContrasena(authentication.getName(), dto);
+        return new MensajeDTO("Contraseña actualizada");
+    }
+
+    // HU-03: el administrador genera una contraseña temporal para quien la pidió
+    @PatchMapping("/{id}/restablecer-contrasena")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Restablecer la contraseña de un usuario (solo ADMIN)")
+    public ContrasenaTemporalDTO restablecerContrasena(@PathVariable Long id) {
+        return new ContrasenaTemporalDTO(usuarioService.restablecerContrasena(id));
+    }
+
+    // HU-31: el administrador aprueba la credencial de un voluntario y lo convierte en investigador
+    @PatchMapping("/{id}/aprobar-investigador")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Aprobar a un voluntario como investigador (solo ADMIN)")
+    public UsuarioDTO aprobarInvestigador(@PathVariable Long id) {
+        return usuarioService.aprobarInvestigador(id);
     }
 
     @PatchMapping("/{id}/estado")

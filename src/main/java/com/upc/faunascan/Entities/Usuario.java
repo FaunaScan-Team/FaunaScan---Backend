@@ -53,6 +53,10 @@ public class Usuario {
     @Column(name = "url_credencial")
     private String urlCredencial;
 
+    // El usuario pidió restablecer su contraseña: el administrador la atiende
+    @Column(name = "solicitud_restablecimiento")
+    private Boolean solicitudRestablecimiento;
+
     // Campo JSON guardado como String (la columna en Postgres es json)
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "preferencias_notificaciones", columnDefinition = "json")

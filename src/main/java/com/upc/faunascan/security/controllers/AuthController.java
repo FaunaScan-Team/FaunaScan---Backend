@@ -3,7 +3,7 @@ package com.upc.faunascan.security.controllers;
 import com.upc.faunascan.Entities.Usuario;
 import com.upc.faunascan.Repositories.UsuarioRepository;
 import com.upc.faunascan.Services.UsuarioService;
-import com.upc.faunascan.dto.ContrasenaTemporalDTO;
+import com.upc.faunascan.dto.MensajeDTO;
 import com.upc.faunascan.dto.LoginDTO;
 import com.upc.faunascan.dto.RecuperarContrasenaDTO;
 import com.upc.faunascan.dto.UsuarioDTO;
@@ -72,9 +72,9 @@ public class AuthController {
 
     // HU-03: recuperar la contrasena
     @PostMapping("/recuperar-password")
-    @Operation(summary = "Recuperar la contraseña con una clave temporal (HU-03)")
-    public ContrasenaTemporalDTO recuperarContrasena(@Valid @RequestBody RecuperarContrasenaDTO recuperarContrasenaDTO) {
-        String temporal = usuarioService.recuperarContrasena(recuperarContrasenaDTO.getCorreo());
-        return new ContrasenaTemporalDTO(temporal);
+    @Operation(summary = "Pedir al administrador que restablezca la contraseña (HU-03)")
+    public MensajeDTO recuperarContrasena(@Valid @RequestBody RecuperarContrasenaDTO recuperarContrasenaDTO) {
+        usuarioService.solicitarRestablecimiento(recuperarContrasenaDTO.getCorreo());
+        return new MensajeDTO("Si el correo está registrado, el administrador restablecerá tu contraseña y te la entregará.");
     }
 }
