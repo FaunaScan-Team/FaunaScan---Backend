@@ -27,4 +27,11 @@ public class AvistamientoCompartidoDTO {
     private String mensaje;
     @Schema(example = "2026-11-12T15:20:00")
     private LocalDateTime fechaCompartido;
+    // Solo lectura: se llenan al responder para mostrar nombres en lugar de ids
+    @Schema(example = "Carla Mendoza", accessMode = Schema.AccessMode.READ_ONLY)
+    private String nombreInvestigadorOrigen;
+    @Schema(example = "Jorge Salazar", accessMode = Schema.AccessMode.READ_ONLY)
+    private String nombreInvestigadorDestino;
+    @Schema(example = "Oso de anteojos", accessMode = Schema.AccessMode.READ_ONLY)
+    private String nombreEspecie;
 }
