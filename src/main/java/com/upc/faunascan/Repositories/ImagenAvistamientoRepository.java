@@ -13,6 +13,12 @@ public interface ImagenAvistamientoRepository extends JpaRepository<ImagenAvista
     // Galeria de fotos de un avistamiento (HU-10)
     List<ImagenAvistamiento> findByAvistamiento_IdAvistamiento(Long idAvistamiento);
 
+    // Foto principal del avistamiento (mapa, comunidad, historial y pendientes)
+    ImagenAvistamiento findFirstByAvistamiento_IdAvistamientoAndEsPrincipalTrue(Long idAvistamiento);
+
+    // Si ninguna foto esta marcada como principal, se usa la primera que se subio
+    ImagenAvistamiento findFirstByAvistamiento_IdAvistamientoOrderByIdImagenAsc(Long idAvistamiento);
+
     boolean existsByIdImagenAndAvistamiento_Usuario_Correo(Long idImagen, String correo);
 
     // HU-37: imagenes con resultado de IA para medir la precision del modelo

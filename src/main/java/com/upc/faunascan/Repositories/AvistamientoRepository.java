@@ -34,14 +34,16 @@ public interface AvistamientoRepository extends JpaRepository<Avistamiento, Long
     boolean existsByIdAvistamientoAndUsuario_Correo(Long idAvistamiento, String correo);
 
     // HU-14/HU-42: marcadores del mapa (solo avistamientos validados)
-    @Query("select new com.upc.faunascan.dto.MapaAvistamientoDTO(a.idAvistamiento, e.nombreComun, c.nombre, u.latitud, u.longitud) " +
-           "from Avistamiento a join a.especie e left join e.categoriaConservacion c join a.ubicacion u " +
+    @Query("select new com.upc.faunascan.dto.MapaAvistamientoDTO(a.idAvistamiento, e.nombreComun, c.nombre, u.latitud, u.longitud, " +
+           "e.nombreCientifico, a.fechaAvistamiento, concat(us.nombre, ' ', us.apellido)) " +
+           "from Avistamiento a join a.especie e left join e.categoriaConservacion c join a.ubicacion u join a.usuario us " +
            "where a.estadoValidacion = 'validado'")
     List<MapaAvistamientoDTO> listarParaMapa();
 
     // HU-17: marcadores filtrados por categoria de conservacion
-    @Query("select new com.upc.faunascan.dto.MapaAvistamientoDTO(a.idAvistamiento, e.nombreComun, c.nombre, u.latitud, u.longitud) " +
-           "from Avistamiento a join a.especie e join e.categoriaConservacion c join a.ubicacion u " +
+    @Query("select new com.upc.faunascan.dto.MapaAvistamientoDTO(a.idAvistamiento, e.nombreComun, c.nombre, u.latitud, u.longitud, " +
+           "e.nombreCientifico, a.fechaAvistamiento, concat(us.nombre, ' ', us.apellido)) " +
+           "from Avistamiento a join a.especie e join e.categoriaConservacion c join a.ubicacion u join a.usuario us " +
            "where a.estadoValidacion = 'validado' and lower(c.nombre) = lower(:estado)")
     List<MapaAvistamientoDTO> listarParaMapaPorEstado(@Param("estado") String estado);
 
@@ -52,8 +54,8 @@ public interface AvistamientoRepository extends JpaRepository<Avistamiento, Long
 
     // HU-21: ultimos avistamientos validados de otros usuarios
     @Query("select new com.upc.faunascan.dto.AvistamientoComunidadDTO(a.idAvistamiento, us.nombre, us.apellido, " +
-           "e.nombreComun, c.nombre, u.direccion, u.latitud, u.longitud, a.fechaAvistamiento) " +
-           "from Avistamiento a join a.usuario us join a.especie e left join e.categoriaConservacion c join a.ubicacion u " +
+           "e.nombreComun, c.nombre, u.direccion, u.latitud, u.longitud, a.fechaAvistamiento, r.nombre) " +
+           "from Avistamiento a join a.usuario us left join us.rol r join a.especie e left join e.categoriaConservacion c join a.ubicacion u " +
            "where a.estadoValidacion = 'validado' and us.idUsuario <> :idUsuario " +
            "order by a.fechaAvistamiento desc")
     List<AvistamientoComunidadDTO> listarRecientesDeComunidad(@Param("idUsuario") Long idUsuario, Pageable pageable);

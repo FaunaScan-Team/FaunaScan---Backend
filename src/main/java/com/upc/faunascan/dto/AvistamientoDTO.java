@@ -44,4 +44,11 @@ public class AvistamientoDTO {
     private Boolean sincronizadoLocal;
     @Schema(example = "2026-11-10T09:00:00")
     private LocalDateTime fechaRegistro;
+    // Solo lectura: se llenan al responder (HU-24, HU-50, HU-52)
+    @Schema(example = "Vultur gryphus", accessMode = Schema.AccessMode.READ_ONLY)
+    private String nombreCientifico;
+    @Schema(example = "Cruz del Cóndor, Cañón del Colca, Arequipa", accessMode = Schema.AccessMode.READ_ONLY)
+    private String direccion;
+    @Schema(example = "https://res.cloudinary.com/demo/image/upload/condor.jpg", accessMode = Schema.AccessMode.READ_ONLY)
+    private String rutaImagen;
 }

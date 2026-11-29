@@ -32,4 +32,26 @@ public class AvistamientoComunidadDTO {
     private BigDecimal longitud;
     @Schema(example = "2026-11-10T08:30:00")
     private LocalDateTime fechaAvistamiento;
+    @Schema(example = "ROLE_VOLUNTARIO")
+    private String nombreRol;
+    // Foto principal del avistamiento; se llena en el ServiceImpl
+    @Schema(example = "https://res.cloudinary.com/demo/image/upload/condor.jpg")
+    private String rutaImagen;
+
+    // Constructor que usa el @Query "select new" del repositorio (la foto se agrega despues)
+    public AvistamientoComunidadDTO(Long idAvistamiento, String nombreUsuario, String apellidoUsuario,
+                                    String nombreComun, String estadoConservacion, String direccion,
+                                    BigDecimal latitud, BigDecimal longitud, LocalDateTime fechaAvistamiento,
+                                    String nombreRol) {
+        this.idAvistamiento = idAvistamiento;
+        this.nombreUsuario = nombreUsuario;
+        this.apellidoUsuario = apellidoUsuario;
+        this.nombreComun = nombreComun;
+        this.estadoConservacion = estadoConservacion;
+        this.direccion = direccion;
+        this.latitud = latitud;
+        this.longitud = longitud;
+        this.fechaAvistamiento = fechaAvistamiento;
+        this.nombreRol = nombreRol;
+    }
 }
