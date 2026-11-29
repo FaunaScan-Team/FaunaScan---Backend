@@ -16,4 +16,6 @@ public interface ReporteService {
     EnlaceReporteDTO compartir(Long idReporte);
     ReporteDetalleDTO verCompartido(String token);
     List<ReporteDTO> listarMios(String correo);
+    ReporteDetalleDTO ver(Long idReporte);
+    void eliminar(Long idReporte);
 }

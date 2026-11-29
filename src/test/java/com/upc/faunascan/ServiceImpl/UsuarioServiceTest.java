@@ -68,6 +68,28 @@ class UsuarioServiceTest {
     }
 
     @Test
+    void registrar_ElInvestigadorEmpiezaComoVoluntarioHastaQueLoAprueben() {
+        // Given
+        UsuarioRegistroDTO dto = new UsuarioRegistroDTO(2L, "Carlos", "Ramos", "carlos@faunascan.pe", "Fauna2026!", null);
+        Rol investigador = new Rol(2L, "ROLE_INVESTIGADOR", "Investigador");
+        Rol voluntario = new Rol(3L, "ROLE_VOLUNTARIO", "Voluntario");
+        Usuario usuario = new Usuario();
+        when(usuarioRepository.existsByCorreo("carlos@faunascan.pe")).thenReturn(false);
+        when(modelMapper.map(dto, Usuario.class)).thenReturn(usuario);
+        when(rolRepository.findById(2L)).thenReturn(Optional.of(investigador));
+        when(rolRepository.findByNombre("ROLE_VOLUNTARIO")).thenReturn(Optional.of(voluntario));
+        when(passwordEncoder.encode("Fauna2026!")).thenReturn("$2a$10$claveEncriptada");
+        when(usuarioRepository.save(usuario)).thenReturn(usuario);
+        when(modelMapper.map(usuario, UsuarioDTO.class)).thenReturn(new UsuarioDTO());
+
+        // When
+        usuarioService.registrar(dto);
+
+        // Then
+        assertThat(usuario.getRol().getNombre()).isEqualTo("ROLE_VOLUNTARIO");
+    }
+
+    @Test
     void registrar_DeberiaLanzarErrorSiElCorreoYaExiste() {
         // Given
         UsuarioRegistroDTO dto = new UsuarioRegistroDTO(3L, "Ana", "Torres", "ana.torres@faunascan.pe", "Fauna2026!", null);
@@ -99,35 +121,51 @@ class UsuarioServiceTest {
     }
 
     @Test
-    void recuperarContrasena_DeberiaGenerarUnaClaveTemporal() {
+    void solicitarRestablecimiento_DeberiaMarcarLaSolicitudSinCambiarLaContrasena() {
         // Given
         Usuario usuario = new Usuario();
         usuario.setCorreo("ana.torres@faunascan.pe");
         usuario.setContrasena("$2a$10$claveAnterior");
         when(usuarioRepository.findByCorreo("ana.torres@faunascan.pe")).thenReturn(Optional.of(usuario));
-        when(passwordEncoder.encode(anyString())).thenReturn("$2a$10$claveTemporal");
 
         // When
-        String temporal = usuarioService.recuperarContrasena("ana.torres@faunascan.pe");
+        usuarioService.solicitarRestablecimiento("ana.torres@faunascan.pe");
 
         // Then
-        assertThat(temporal).hasSize(8);
-        assertThat(usuario.getContrasena()).isEqualTo("$2a$10$claveTemporal");
+        assertThat(usuario.getSolicitudRestablecimiento()).isTrue();
+        assertThat(usuario.getContrasena()).isEqualTo("$2a$10$claveAnterior");
         verify(usuarioRepository, times(1)).save(usuario);
     }
 
     @Test
-    void recuperarContrasena_DeberiaLanzarErrorSiElCorreoNoExiste() {
+    void solicitarRestablecimiento_NoDeberiaHacerNadaSiElCorreoNoExiste() {
         // Given
         when(usuarioRepository.findByCorreo("noexiste@faunascan.pe")).thenReturn(Optional.empty());
 
         // When
-        RecursoNoEncontradoException error = assertThrows(RecursoNoEncontradoException.class,
-                () -> usuarioService.recuperarContrasena("noexiste@faunascan.pe"));
+        usuarioService.solicitarRestablecimiento("noexiste@faunascan.pe");
 
         // Then
-        assertThat(error.getMessage()).isEqualTo("No existe una cuenta con ese correo");
         verify(usuarioRepository, never()).save(any(Usuario.class));
+    }
+
+    @Test
+    void restablecerContrasena_DeberiaGenerarUnaClaveTemporalYCerrarLaSolicitud() {
+        // Given
+        Usuario usuario = new Usuario();
+        usuario.setIdUsuario(5L);
+        usuario.setSolicitudRestablecimiento(true);
+        when(usuarioRepository.findById(5L)).thenReturn(Optional.of(usuario));
+        when(passwordEncoder.encode(anyString())).thenReturn("$2a$10$claveTemporal");
+
+        // When
+        String temporal = usuarioService.restablecerContrasena(5L);
+
+        // Then
+        assertThat(temporal).hasSize(8);
+        assertThat(usuario.getContrasena()).isEqualTo("$2a$10$claveTemporal");
+        assertThat(usuario.getSolicitudRestablecimiento()).isFalse();
+        verify(usuarioRepository, times(1)).save(usuario);
     }
 
     @Test
@@ -151,19 +189,36 @@ class UsuarioServiceTest {
     }
 
     @Test
-    void registrarCredencial_DeberiaRechazarAUnVoluntario() {
+    void registrarCredencial_DeberiaGuardarLaSolicitudDeUnVoluntario() {
         // Given
         Usuario voluntario = new Usuario();
         voluntario.setIdUsuario(3L);
         voluntario.setRol(new Rol(3L, "ROLE_VOLUNTARIO", "Voluntario"));
+        String url = "https://res.cloudinary.com/demo/credencial.pdf";
+        when(usuarioRepository.findById(3L)).thenReturn(Optional.of(voluntario));
+        when(usuarioRepository.save(voluntario)).thenReturn(voluntario);
+        when(modelMapper.map(voluntario, UsuarioDTO.class)).thenReturn(new UsuarioDTO());
+
+        // When
+        usuarioService.registrarCredencial(3L, url);
+
+        // Then
+        assertThat(voluntario.getUrlCredencial()).isEqualTo(url);
+        verify(usuarioRepository, times(1)).save(voluntario);
+    }
+
+    @Test
+    void aprobarInvestigador_DeberiaRechazarSiNoHayCredencial() {
+        // Given
+        Usuario voluntario = new Usuario();
+        voluntario.setIdUsuario(3L);
         when(usuarioRepository.findById(3L)).thenReturn(Optional.of(voluntario));
 
         // When
-        RuntimeException error = assertThrows(RuntimeException.class,
-                () -> usuarioService.registrarCredencial(3L, "https://res.cloudinary.com/demo/credencial.pdf"));
+        RuntimeException error = assertThrows(RuntimeException.class, () -> usuarioService.aprobarInvestigador(3L));
 
         // Then
-        assertThat(error.getMessage()).isEqualTo("Solo los investigadores registran una credencial institucional");
+        assertThat(error.getMessage()).isEqualTo("El usuario todavía no subió su credencial");
         verify(usuarioRepository, never()).save(any(Usuario.class));
     }
 }

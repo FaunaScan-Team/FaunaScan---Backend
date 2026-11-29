@@ -26,6 +26,8 @@ public class AvistamientoCompartidoServiceImpl implements AvistamientoCompartido
     @Override
     public AvistamientoCompartidoDTO compartir(AvistamientoCompartidoDTO dto) {
         AvistamientoCompartido compartido = modelMapper.map(dto, AvistamientoCompartido.class);
+        // El front manda idCompartido = 0; si no se limpia, Hibernate intenta ACTUALIZAR el registro 0 en vez de crear uno
+        compartido.setIdCompartido(null);
         compartido.setAvistamiento(avistamientoRepository.findById(dto.getIdAvistamiento())
                 .orElseThrow(() -> new RecursoNoEncontradoException(
                         "Avistamiento no encontrado con id: " + dto.getIdAvistamiento())));
@@ -35,6 +37,14 @@ public class AvistamientoCompartidoServiceImpl implements AvistamientoCompartido
         compartido.setInvestigadorDestino(usuarioRepository.findById(dto.getIdInvestigadorDestino())
                 .orElseThrow(() -> new RecursoNoEncontradoException(
                         "Usuario no encontrado con id: " + dto.getIdInvestigadorDestino())));
+        // HU-56: solo se comparte con otro investigador, no con uno mismo ni con voluntarios
+        if (dto.getIdInvestigadorDestino().equals(dto.getIdInvestigadorOrigen())) {
+            throw new RuntimeException("No puedes compartir un avistamiento contigo mismo");
+        }
+        if (compartido.getInvestigadorDestino().getRol() == null
+                || !"ROLE_INVESTIGADOR".equals(compartido.getInvestigadorDestino().getRol().getNombre())) {
+            throw new RuntimeException("Solo puedes compartir avistamientos con investigadores");
+        }
         compartido.setFechaCompartido(LocalDateTime.now());
         return aDTO(avistamientoCompartidoRepository.save(compartido));
     }
@@ -62,12 +72,19 @@ public class AvistamientoCompartidoServiceImpl implements AvistamientoCompartido
         AvistamientoCompartidoDTO dto = modelMapper.map(compartido, AvistamientoCompartidoDTO.class);
         if (compartido.getAvistamiento() != null) {
             dto.setIdAvistamiento(compartido.getAvistamiento().getIdAvistamiento());
+            if (compartido.getAvistamiento().getEspecie() != null) {
+                dto.setNombreEspecie(compartido.getAvistamiento().getEspecie().getNombreComun());
+            }
         }
         if (compartido.getInvestigadorOrigen() != null) {
             dto.setIdInvestigadorOrigen(compartido.getInvestigadorOrigen().getIdUsuario());
+            dto.setNombreInvestigadorOrigen(compartido.getInvestigadorOrigen().getNombre() + " "
+                    + compartido.getInvestigadorOrigen().getApellido());
         }
         if (compartido.getInvestigadorDestino() != null) {
             dto.setIdInvestigadorDestino(compartido.getInvestigadorDestino().getIdUsuario());
+            dto.setNombreInvestigadorDestino(compartido.getInvestigadorDestino().getNombre() + " "
+                    + compartido.getInvestigadorDestino().getApellido());
         }
         return dto;
     }

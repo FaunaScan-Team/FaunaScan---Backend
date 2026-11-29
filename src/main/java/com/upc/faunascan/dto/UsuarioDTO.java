@@ -39,4 +39,6 @@ public class UsuarioDTO {
     private String urlCredencial;
     @Schema(example = "{\"validaciones\":true,\"recordatorios\":false}")
     private String preferenciasNotificaciones;
+    @Schema(example = "false")
+    private Boolean solicitudRestablecimiento;
 }

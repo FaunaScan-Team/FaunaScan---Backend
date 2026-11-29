@@ -18,6 +18,9 @@ public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
 
     boolean existsByCorreo(String correo);
 
+    // HU-56: investigadores activos, para elegir a quién compartir un avistamiento
+    List<Usuario> findByRol_NombreAndEstadoTrueOrderByNombreAsc(String nombreRol);
+
     boolean existsByIdUsuarioAndCorreo(Long idUsuario, String correo);
 
     // HU-34/HU-40: destinatarios de avisos masivos

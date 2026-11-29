@@ -154,6 +154,19 @@ public class ReporteServiceImpl implements ReporteService {
                 .stream().map(this::aDTO).toList();
     }
 
+    // HU-49: ver de nuevo un reporte guardado (se recalcula con su area y periodo)
+    @Override
+    @Transactional(readOnly = true)
+    public ReporteDetalleDTO ver(Long idReporte) {
+        return construirDetalle(buscarReporte(idReporte));
+    }
+
+    // HU-49: eliminar un reporte guardado que ya no se necesita
+    @Override
+    public void eliminar(Long idReporte) {
+        reporteRepository.delete(buscarReporte(idReporte));
+    }
+
     private ReporteDetalleDTO construirDetalle(Reporte reporte) {
         ReporteDetalleDTO detalle = new ReporteDetalleDTO();
         detalle.setReporte(aDTO(reporte));

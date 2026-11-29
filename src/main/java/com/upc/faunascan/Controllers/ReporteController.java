@@ -8,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -56,6 +57,23 @@ public class ReporteController {
     @PreAuthorize("hasAnyRole('INVESTIGADOR', 'ADMIN')")
     public List<ReporteDTO> mios(Authentication authentication) {
         return reporteService.listarMios(authentication.getName());
+    }
+
+    // HU-49: ver un reporte guardado
+    @Operation(summary = "Ver el detalle de un reporte guardado")
+    @GetMapping("/{idReporte}")
+    @PreAuthorize("@autorizacion.esDuenoReporte(#idReporte) or hasRole('ADMIN')")
+    public ReporteDetalleDTO ver(@PathVariable Long idReporte) {
+        return reporteService.ver(idReporte);
+    }
+
+    // HU-49: eliminar un reporte guardado
+    @Operation(summary = "Eliminar un reporte guardado")
+    @DeleteMapping("/{idReporte}")
+    @PreAuthorize("@autorizacion.esDuenoReporte(#idReporte) or hasRole('ADMIN')")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void eliminar(@PathVariable Long idReporte) {
+        reporteService.eliminar(idReporte);
     }
 
     // HU-20: descargar el reporte en PDF

@@ -17,4 +17,7 @@ public interface AvistamientoFavoritoRepository extends JpaRepository<Avistamien
             Long idUsuario, Long idAvistamiento);
 
     boolean existsByUsuario_IdUsuarioAndAvistamiento_IdAvistamiento(Long idUsuario, Long idAvistamiento);
+
+    // HU-47: favoritos que se quitan antes de eliminar el avistamiento
+    List<AvistamientoFavorito> findByAvistamiento_IdAvistamiento(Long idAvistamiento);
 }
