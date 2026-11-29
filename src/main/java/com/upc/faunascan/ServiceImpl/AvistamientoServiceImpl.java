@@ -2,6 +2,8 @@ package com.upc.faunascan.ServiceImpl;
 
 import com.upc.faunascan.Services.AvistamientoService;
 import com.upc.faunascan.Entities.Avistamiento;
+import com.upc.faunascan.Repositories.AvistamientoCompartidoRepository;
+import com.upc.faunascan.Repositories.AvistamientoFavoritoRepository;
 import com.upc.faunascan.Repositories.AvistamientoRepository;
 import com.upc.faunascan.Repositories.EspecieRepository;
 import com.upc.faunascan.Repositories.UbicacionRepository;
@@ -31,6 +33,8 @@ public class AvistamientoServiceImpl implements AvistamientoService {
     private final EspecieRepository especieRepository;
     private final UbicacionRepository ubicacionRepository;
     private final ImagenAvistamientoRepository imagenAvistamientoRepository;
+    private final AvistamientoFavoritoRepository avistamientoFavoritoRepository;
+    private final AvistamientoCompartidoRepository avistamientoCompartidoRepository;
     private final NotificacionService notificacionService;
     private final ModelMapper modelMapper;
 
@@ -121,10 +125,16 @@ public class AvistamientoServiceImpl implements AvistamientoService {
         return aDTO(avistamientoRepository.save(avistamiento));
     }
 
-    // HU-47: eliminar un avistamiento
+    // HU-47: eliminar un avistamiento. Primero se quitan sus fotos, favoritos y envios,
+    // porque esas tablas apuntan al avistamiento y la base no deja borrarlo antes.
     @Override
+    @Transactional
     public void eliminar(Long id) {
-        avistamientoRepository.delete(buscarEntidad(id));
+        Avistamiento avistamiento = buscarEntidad(id);
+        imagenAvistamientoRepository.deleteAll(imagenAvistamientoRepository.findByAvistamiento_IdAvistamiento(id));
+        avistamientoFavoritoRepository.deleteAll(avistamientoFavoritoRepository.findByAvistamiento_IdAvistamiento(id));
+        avistamientoCompartidoRepository.deleteAll(avistamientoCompartidoRepository.findByAvistamiento_IdAvistamiento(id));
+        avistamientoRepository.delete(avistamiento);
     }
 
     @Override
@@ -154,10 +164,16 @@ public class AvistamientoServiceImpl implements AvistamientoService {
     // HU-14/HU-17/HU-42: marcadores del mapa, opcionalmente por categoria de conservacion
     @Override
     public List<MapaAvistamientoDTO> listarParaMapa(String estadoConservacion) {
+        List<MapaAvistamientoDTO> marcadores;
         if (estadoConservacion == null || estadoConservacion.isBlank()) {
-            return avistamientoRepository.listarParaMapa();
+            marcadores = avistamientoRepository.listarParaMapa();
+        } else {
+            marcadores = avistamientoRepository.listarParaMapaPorEstado(estadoConservacion.trim());
         }
-        return avistamientoRepository.listarParaMapaPorEstado(estadoConservacion.trim());
+        for (MapaAvistamientoDTO marcador : marcadores) {
+            marcador.setRutaImagen(fotoPrincipal(marcador.getIdAvistamiento()));
+        }
+        return marcadores;
     }
 
     // HU-15: coordenadas para la capa de mapa de calor
@@ -169,7 +185,12 @@ public class AvistamientoServiceImpl implements AvistamientoService {
     // HU-21: ultimos 10 avistamientos validados de otros usuarios
     @Override
     public List<AvistamientoComunidadDTO> listarRecientesDeComunidad(Long idUsuarioActual) {
-        return avistamientoRepository.listarRecientesDeComunidad(idUsuarioActual, PageRequest.of(0, 10));
+        List<AvistamientoComunidadDTO> recientes =
+                avistamientoRepository.listarRecientesDeComunidad(idUsuarioActual, PageRequest.of(0, 10));
+        for (AvistamientoComunidadDTO reciente : recientes) {
+            reciente.setRutaImagen(fotoPrincipal(reciente.getIdAvistamiento()));
+        }
+        return recientes;
     }
 
     // HU-25: filtros opcionales del historial (especie, zona y estado de validacion)
@@ -230,6 +251,16 @@ public class AvistamientoServiceImpl implements AvistamientoService {
         return avistamientoRepository.calcularContribucion(idUsuario);
     }
 
+    // Foto principal del avistamiento; si ninguna esta marcada, la primera que se subio
+    private String fotoPrincipal(Long idAvistamiento) {
+        ImagenAvistamiento imagen = imagenAvistamientoRepository
+                .findFirstByAvistamiento_IdAvistamientoAndEsPrincipalTrue(idAvistamiento);
+        if (imagen == null) {
+            imagen = imagenAvistamientoRepository.findFirstByAvistamiento_IdAvistamientoOrderByIdImagenAsc(idAvistamiento);
+        }
+        return imagen == null ? null : imagen.getRutaImagen();
+    }
+
     private String limpiar(String texto) {
         return texto == null ? "" : texto.trim();
     }
@@ -243,9 +274,18 @@ public class AvistamientoServiceImpl implements AvistamientoService {
         if (avistamiento.getEspecie() != null) {
             dto.setIdEspecie(avistamiento.getEspecie().getIdEspecie());
             dto.setNombreEspecie(avistamiento.getEspecie().getNombreComun());
+            dto.setNombreCientifico(avistamiento.getEspecie().getNombreCientifico());
         }
         if (avistamiento.getUbicacion() != null) {
             dto.setIdUbicacion(avistamiento.getUbicacion().getIdUbicacion());
+            dto.setDireccion(avistamiento.getUbicacion().getDireccion());
+        }
+        // HU-24/HU-50/HU-52: foto del propio avistamiento; si no tiene, la de referencia de la especie
+        if (avistamiento.getIdAvistamiento() != null) {
+            dto.setRutaImagen(fotoPrincipal(avistamiento.getIdAvistamiento()));
+        }
+        if (dto.getRutaImagen() == null && avistamiento.getEspecie() != null) {
+            dto.setRutaImagen(avistamiento.getEspecie().getImagenReferencia());
         }
         if (avistamiento.getInvestigadorValidador() != null) {
             dto.setIdInvestigadorValidador(avistamiento.getInvestigadorValidador().getIdUsuario());
