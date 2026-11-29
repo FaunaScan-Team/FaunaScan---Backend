@@ -23,6 +23,12 @@ import org.springframework.web.client.RestClient;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import javax.imageio.ImageIO;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -43,6 +49,12 @@ public class IAServiceImpl implements IAService {
     private final ObjectMapper objectMapper;
 
     // HU-51: confianza minima para dar por buena la sugerencia
+    // Nombre cientifico de la opcion del catalogo para animales que el usuario no pudo identificar
+    private static final String NO_IDENTIFICADA = "No identificada";
+
+    // Lado mayor (en píxeles) con el que se envía la foto a Gemini
+    private static final int LADO_MAXIMO = 1024;
+
     @Value("${ia.umbral-confianza:0.70}")
     private double umbralConfianza;
 
@@ -57,11 +69,15 @@ public class IAServiceImpl implements IAService {
     @Value("${gemini.api-key:}")
     private String geminiApiKey;
 
-    @Value("${gemini.modelo:gemini-3.8-flash}")
+    @Value("${gemini.modelo:gemini-3.5-flash-lite}")
     private String geminiModelo;
 
+    // HU-38: si el modelo principal está saturado (error 503) o falla, se reintenta una vez con este
+    @Value("${gemini.modelo-respaldo:gemini-3-flash-preview}")
+    private String geminiModeloRespaldo;
+
     // Tiempo de espera de la llamada; si se supera, la foto queda como no identificada
-    @Value("${gemini.timeout-ms:10000}")
+    @Value("${gemini.timeout-ms:15000}")
     private long geminiTimeoutMs;
 
     @Override
@@ -70,14 +86,24 @@ public class IAServiceImpl implements IAService {
         long inicio = System.nanoTime();
         List<SugerenciaEspecieDTO> sugerencias;
         String falla = null;
+        String modeloUsado = geminiModelo;
         try {
-            sugerencias = generarSugerencias(dto.getImagen());
-        } catch (RuntimeException e) {
+            sugerencias = generarSugerencias(dto.getImagen(), geminiModelo);
+        } catch (IllegalStateException e) {
+            // Falta la clave de Gemini: no tiene sentido reintentar
             log.warn("No se pudo identificar la especie con Gemini: {}", e.getMessage());
             sugerencias = new ArrayList<>();
-            falla = e instanceof IllegalStateException
-                    ? e.getMessage()
-                    : "El servicio de IA no está disponible en este momento. Selecciona la especie manualmente.";
+            falla = e.getMessage();
+        } catch (RuntimeException e) {
+            log.warn("Falló el modelo {} ({}); se intenta con {}", geminiModelo, e.getMessage(), geminiModeloRespaldo);
+            try {
+                sugerencias = generarSugerencias(dto.getImagen(), geminiModeloRespaldo);
+                modeloUsado = geminiModeloRespaldo;
+            } catch (RuntimeException e2) {
+                log.warn("No se pudo identificar la especie con Gemini: {}", e2.getMessage());
+                sugerencias = new ArrayList<>();
+                falla = "El servicio de IA no está disponible en este momento. Selecciona la especie manualmente.";
+            }
         }
         long tiempoMs = (System.nanoTime() - inicio) / 1_000_000;
 
@@ -97,7 +123,7 @@ public class IAServiceImpl implements IAService {
         } else {
             resultado.setMensaje("No se pudo identificar la especie con suficiente confianza. Selecciona la especie manualmente.");
         }
-        resultado.setModelo(geminiModelo);
+        resultado.setModelo(modeloUsado);
         resultado.setTiempoProcesamientoMs(tiempoMs);
         resultado.setDentroDelTiempoMaximo(tiempoMs <= tiempoMaximoMs);
         if (tiempoMs > tiempoMaximoMs) {
@@ -146,11 +172,14 @@ public class IAServiceImpl implements IAService {
     }
 
     // Top 3 del catalogo segun Gemini, ordenado de mayor a menor confianza
-    private List<SugerenciaEspecieDTO> generarSugerencias(String imagen) {
+    private List<SugerenciaEspecieDTO> generarSugerencias(String imagen, String modelo) {
         if (geminiApiKey == null || geminiApiKey.isBlank()) {
             throw new IllegalStateException("La identificación por IA no está configurada (falta GEMINI_API_KEY). Selecciona la especie manualmente.");
         }
-        List<Especie> catalogo = especieRepository.findAll(Sort.by("idEspecie"));
+        // "Especie no identificada" es solo para registrar sin especie: la IA no debe sugerirla
+        List<Especie> catalogo = especieRepository.findAll(Sort.by("idEspecie")).stream()
+                .filter(especie -> !NO_IDENTIFICADA.equals(especie.getNombreCientifico()))
+                .toList();
         if (catalogo.isEmpty()) {
             return new ArrayList<>();
         }
@@ -166,7 +195,7 @@ public class IAServiceImpl implements IAService {
                         "temperature", 0));
 
         String respuesta = restClient.post()
-                .uri(URL_GEMINI + geminiModelo + ":generateContent")
+                .uri(URL_GEMINI + modelo + ":generateContent")
                 .header("x-goog-api-key", geminiApiKey)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(cuerpo)
@@ -225,18 +254,47 @@ public class IAServiceImpl implements IAService {
         if (valor.startsWith("data:")) {
             int coma = valor.indexOf(',');
             String tipo = valor.substring(5, valor.indexOf(';'));
-            return new String[]{tipo, valor.substring(coma + 1)};
+            return reducirFoto(tipo, Base64.getDecoder().decode(valor.substring(coma + 1)));
         }
+        // Solo se descargan fotos de nuestra cuenta de Cloudinary: así el servidor no abre cualquier URL que le envíen
         if (valor.startsWith("http://") || valor.startsWith("https://")) {
+            if (!valor.startsWith("https://res.cloudinary.com/")) {
+                throw new IllegalArgumentException("Solo se aceptan fotos subidas a Cloudinary.");
+            }
             ResponseEntity<byte[]> descarga = restClient.get().uri(valor).retrieve().toEntity(byte[].class);
             if (descarga.getBody() == null) {
                 throw new IllegalStateException("No se pudo descargar la foto para analizarla.");
             }
             MediaType tipo = descarga.getHeaders().getContentType();
             String mime = tipo != null && "image".equals(tipo.getType()) ? tipo.getType() + "/" + tipo.getSubtype() : "image/jpeg";
-            return new String[]{mime, Base64.getEncoder().encodeToString(descarga.getBody())};
+            return reducirFoto(mime, descarga.getBody());
         }
-        return new String[]{"image/jpeg", valor};
+        return reducirFoto("image/jpeg", Base64.getDecoder().decode(valor));
+    }
+
+    // HU-38: las fotos de celular pesan varios MB y Gemini tardaba más de 30 s en responder.
+    // Si la foto mide más de LADO_MAXIMO px, se reduce (sin deformarla) y se envía como JPG.
+    private String[] reducirFoto(String mime, byte[] bytes) {
+        try {
+            BufferedImage original = ImageIO.read(new ByteArrayInputStream(bytes));
+            int ladoMayor = original == null ? 0 : Math.max(original.getWidth(), original.getHeight());
+            if (ladoMayor <= LADO_MAXIMO) {
+                return new String[]{mime, Base64.getEncoder().encodeToString(bytes)};
+            }
+            double escala = (double) LADO_MAXIMO / ladoMayor;
+            int ancho = (int) Math.round(original.getWidth() * escala);
+            int alto = (int) Math.round(original.getHeight() * escala);
+            BufferedImage reducida = new BufferedImage(ancho, alto, BufferedImage.TYPE_INT_RGB);
+            Graphics2D lienzo = reducida.createGraphics();
+            lienzo.drawImage(original, 0, 0, ancho, alto, null);
+            lienzo.dispose();
+            ByteArrayOutputStream salida = new ByteArrayOutputStream();
+            ImageIO.write(reducida, "jpg", salida);
+            return new String[]{"image/jpeg", Base64.getEncoder().encodeToString(salida.toByteArray())};
+        } catch (IOException e) {
+            // Si Java no puede leer el formato (por ejemplo WEBP), se envía la foto tal cual
+            return new String[]{mime, Base64.getEncoder().encodeToString(bytes)};
+        }
     }
 
     private RestClient crearRestClient() {
