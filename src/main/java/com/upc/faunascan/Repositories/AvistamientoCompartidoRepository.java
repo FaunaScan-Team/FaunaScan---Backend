@@ -26,4 +26,7 @@ public interface AvistamientoCompartidoRepository extends JpaRepository<Avistami
     List<AvistamientoCompartido> findByInvestigadorOrigen_IdUsuarioOrderByFechaCompartidoDesc(@Param("idUsuario") Long idUsuario);
 
     boolean existsByIdCompartidoAndInvestigadorOrigen_Correo(Long idCompartido, String correo);
+
+    // HU-47: envios que se quitan antes de eliminar el avistamiento
+    List<AvistamientoCompartido> findByAvistamiento_IdAvistamiento(Long idAvistamiento);
 }

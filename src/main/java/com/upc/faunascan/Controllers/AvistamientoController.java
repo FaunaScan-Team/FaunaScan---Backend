@@ -103,9 +103,10 @@ public class AvistamientoController {
     }
 
     // HU-29: cambiar la especie sugerida por la IA
+    // El investigador tambien puede asignarla al validar (por ejemplo, si llego como "Especie no identificada")
     @PutMapping("/avistamientos/{id}/especie")
-    @PreAuthorize("@autorizacion.esDuenoAvistamiento(#id) or hasRole('ADMIN')")
-    @Operation(summary = "Cambiar la especie sugerida por la IA (HU-29)")
+    @PreAuthorize("@autorizacion.esDuenoAvistamiento(#id) or hasAnyRole('INVESTIGADOR', 'ADMIN')")
+    @Operation(summary = "Cambiar la especie del avistamiento (dueño, investigador o ADMIN, HU-29)")
     public AvistamientoDTO cambiarEspecie(@PathVariable Long id,
                                           @Valid @RequestBody CambiarEspecieDTO cambiarEspecieDTO) {
         return avistamientoService.cambiarEspecie(id, cambiarEspecieDTO.getIdEspecie());
